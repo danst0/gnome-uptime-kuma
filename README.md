@@ -38,14 +38,19 @@
 - **🧪 Demo Mode**: Test the UI with mock data before connecting to your instance
 - **🔍 Keyboard-First Search**: Quickly filter monitors inside the dropdown via inline search with substring matching
 
-## 🆕 What's New in 1.6.0
+## 🆕 What's New in 1.6.1
+
+- 🟢 **Works with Uptime Kuma 2.x again.** Uptime Kuma 2 adds a `monitor_id` label to its Prometheus metrics, so monitors are now identified by numeric ID instead of by name. Service selections saved with 1.x stored names, matched nothing anymore and left the indicator grey with an empty list. The filter now matches by ID or name, and the preferences recognise the old name-based selections.
+- 🔍 **Sharper uptime badges.** Badges are rasterized at 2× and drawn at their real aspect ratio instead of being squeezed into a square icon, so they stay crisp on HiDPI screens.
+
+<details>
+<summary>Earlier releases</summary>
+
+### 1.6.0
 
 - 🏷️ **Uptime badges now work — and no longer show "N/A".** The badge feature used Uptime Kuma's public badge API, which only answers for monitors in *public groups* and only with numeric monitor IDs. In metrics mode (the default) Uptime Kuma 1.23 does not expose monitor IDs at all, so every badge came back as a grey "N/A" chip. Badges are now rendered locally from real uptime data, colored green/yellow/red like a shields.io badge, and are only shown when a percentage is actually known.
 - 📈 **New uptime tracker.** The extension now keeps its own rolling 24-hour status history in `~/.cache/uptime-kuma-indicator/uptime-history.json`, so uptime percentages work for private monitors and any API mode without relying on Uptime Kuma's public badge endpoint. After a couple of poll cycles the badges fill in with real numbers.
 - 🔢 **Reads `monitor_uptime_ratio` from Prometheus metrics.** When your Uptime Kuma is new enough to export uptime ratios, those are preferred and appear immediately without waiting for the tracker to warm up.
-
-<details>
-<summary>Earlier releases</summary>
 
 ### 1.5.5
 

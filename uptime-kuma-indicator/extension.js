@@ -52,6 +52,8 @@ const REFRESH_ON_ENABLE_DELAY_MS = 200;
 // refreshes instead of firing a request (and an error log) per character.
 const SETTINGS_REFRESH_DEBOUNCE_MS = 500;
 const BADGE_CACHE_TTL_MS = 10 * 60 * 1000;
+const BADGE_RENDER_SCALE = 2;
+const BADGE_HEIGHT = 20;
 const BADGE_CACHE_ROOT = GLib.get_user_cache_dir() || GLib.get_home_dir() || GLib.get_tmp_dir();
 const BADGE_CACHE_DIR = GLib.build_filenamev([
     BADGE_CACHE_ROOT,
@@ -146,7 +148,8 @@ function buildUptimeBadgeSvg(percentage) {
     const valueWidth = valueTextWidth + 10;
     const totalWidth = labelWidth + valueWidth;
 
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${totalWidth}" height="20" role="img" aria-label="${label}: ${value}">` +
+    // Rasterized at BADGE_RENDER_SCALE so the PNG stays sharp on HiDPI and when St scales it.
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${totalWidth * BADGE_RENDER_SCALE}" height="${20 * BADGE_RENDER_SCALE}" viewBox="0 0 ${totalWidth} 20" role="img" aria-label="${label}: ${value}">` +
         `<title>${label}: ${value}</title>` +
         '<linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient>' +
         `<clipPath id="r"><rect width="${totalWidth}" height="20" rx="3" fill="#fff"/></clipPath>` +
@@ -241,9 +244,9 @@ class MonitorRow extends St.BoxLayout {
         });
         if (this._name.clutter_text)
             this._name.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        this._badgeIcon = new St.Icon({
+        // St.Icon is always square and would stretch the wide badge, so draw it as a background image.
+        this._badgeIcon = new St.Widget({
             style_class: 'kuma-badge-icon',
-            icon_size: 16,
             visible: false,
             y_align: Clutter.ActorAlign.CENTER,
         });
@@ -301,12 +304,13 @@ class MonitorRow extends St.BoxLayout {
             const hasIcon = typeof iconPath === 'string' && iconPath.length > 0;
             if (hasIcon) {
                 try {
-                    const file = Gio.File.new_for_path(iconPath);
-                    this._badgeIcon.gicon = new Gio.FileIcon({ file });
+                    const uri = Gio.File.new_for_path(iconPath).get_uri();
                     const width = Number.isFinite(monitor.badgeIconWidth) && monitor.badgeIconWidth > 0
                         ? Math.round(monitor.badgeIconWidth)
-                        : 16;
-                    this._badgeIcon.icon_size = width;
+                        : BADGE_HEIGHT;
+                    this._badgeIcon.style =
+                        `background-image: url("${uri}"); background-size: ${width}px ${BADGE_HEIGHT}px; ` +
+                        `width: ${width}px; height: ${BADGE_HEIGHT}px;`;
                     this._badgeIcon.visible = true;
                 } catch (error) {
                     this._badgeIcon.visible = false;
@@ -764,11 +768,9 @@ class KumaIndicator extends PanelMenu.Button {
             // Filter by selected services if any are configured
             if (this._config.selectedServices && this._config.selectedServices.length > 0) {
                 const selectedSet = new Set(this._config.selectedServices);
-                monitors = monitors.filter(m => {
-                    // Ensure monitor ID is a string for comparison
-                    const monitorId = String(m.id);
-                    return selectedSet.has(monitorId);
-                });
+                // Match by ID or name: selections saved against Uptime Kuma 1.x metrics
+                // used the monitor name as ID, while 2.x exposes a numeric monitor_id.
+                monitors = monitors.filter(m => selectedSet.has(String(m.id)) || selectedSet.has(m.name));
                 this._log('debug', `Filtered to ${monitors.length} selected services`);
             }
 
@@ -913,7 +915,7 @@ class KumaIndicator extends PanelMenu.Button {
 
     async _renderUptimeBadge(cacheKey, percentage) {
         const rounded = Math.round(percentage * 100) / 100;
-        const badgeCacheKey = `${cacheKey}:${rounded}`;
+        const badgeCacheKey = `${cacheKey}:${rounded}:@${BADGE_RENDER_SCALE}x`;
         const cached = this._badgeCache.get(badgeCacheKey);
         if (cached?.pngPath && await fileExists(cached.pngPath, this._ioCancellable))
             return { path: cached.pngPath, width: cached.width };

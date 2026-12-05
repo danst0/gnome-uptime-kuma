@@ -207,7 +207,7 @@ class PreferencesBuilder {
             
             // Select the saved service if it exists in available services
             if (serviceId) {
-                const idx = this._availableServices.findIndex(s => s.id === serviceId);
+                const idx = this._availableServices.findIndex(s => s.id === serviceId || s.name === serviceId);
                 if (idx !== -1) {
                     dropdown.selected = idx + 1;
                 }
@@ -524,7 +524,7 @@ class PreferencesBuilder {
                 
                 // Restore previous selection if it still exists
                 if (selectedServiceId) {
-                    const index = this._availableServices.findIndex(s => s.id === selectedServiceId);
+                    const index = this._availableServices.findIndex(s => s.id === selectedServiceId || s.name === selectedServiceId);
                     if (index !== -1) {
                         dropdown.selected = index + 1; // +1 because of "None" option
                     } else {
