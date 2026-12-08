@@ -1,0 +1,3 @@
+# Shexli rule ids to ignore in `make check`, one per line: RULE-ID reason
+# Keep this list short and re-check each entry whenever shexli is updated.
+EGO-M-004 shexli 0.2.1 (PyPI) hardcodes shell-version > 50 as "future"; GNOME 51 is stable and EGO did not flag it. Remove once shexli is fixed.

@@ -38,13 +38,17 @@
 - **🧪 Demo Mode**: Test the UI with mock data before connecting to your instance
 - **🔍 Keyboard-First Search**: Quickly filter monitors inside the dropdown via inline search with substring matching
 
-## 🆕 What's New in 1.6.1
+## 🆕 What's New in 1.6.2
 
-- 🟢 **Works with Uptime Kuma 2.x again.** Uptime Kuma 2 adds a `monitor_id` label to its Prometheus metrics, so monitors are now identified by numeric ID instead of by name. Service selections saved with 1.x stored names, matched nothing anymore and left the indicator grey with an empty list. The filter now matches by ID or name, and the preferences recognise the old name-based selections.
-- 🔍 **Sharper uptime badges.** Badges are rasterized at 2× and drawn at their real aspect ratio instead of being squeezed into a square icon, so they stay crisp on HiDPI screens.
+- 💾 **Non-blocking uptime history.** The 24-hour uptime tracker now reads and writes `uptime-history.json` asynchronously, so GNOME Shell never waits on disk IO. This was required by the extensions.gnome.org review.
 
 <details>
 <summary>Earlier releases</summary>
+
+### 1.6.1
+
+- 🟢 **Works with Uptime Kuma 2.x again.** Uptime Kuma 2 adds a `monitor_id` label to its Prometheus metrics, so monitors are now identified by numeric ID instead of by name. Service selections saved with 1.x stored names, matched nothing anymore and left the indicator grey with an empty list. The filter now matches by ID or name, and the preferences recognise the old name-based selections.
+- 🔍 **Sharper uptime badges.** Badges are rasterized at 2× and drawn at their real aspect ratio instead of being squeezed into a square icon, so they stay crisp on HiDPI screens.
 
 ### 1.6.0
 

@@ -10,7 +10,7 @@ PO_FILES := $(wildcard $(EXT_DIR)/$(LOCALE_DIR)/*/LC_MESSAGES/*.po)
 MO_FILES := $(PO_FILES:.po=.mo)
 VERSION := $(shell grep -Po '"version-name":\s*"\K[^"]+' $(EXT_DIR)/metadata.json)
 
-.PHONY: pack install clean translations release tag-release
+.PHONY: pack check install clean translations release tag-release
 
 translations: $(MO_FILES)
 
@@ -43,6 +43,11 @@ pack: translations clean
 	@echo "Package created: $(PACKAGE)"
 	@echo "✓ Only .mo files included in package (not .po or .pot)"
 
+# Static review checks used by extensions.gnome.org (Shexli) on the packed zip
+check: pack
+	@echo "Running shexli on $(PACKAGE)..."
+	python3 -I scripts/shexli-check.py "$(PACKAGE)"
+
 install: pack
 	@echo "Installing extension from $(PACKAGE)"
 	gnome-extensions install --force "$(PACKAGE)"
@@ -54,7 +59,7 @@ clean:
 	rm -f "$(EXT_DIR)/$(PACKAGE)"
 
 # Create a GitHub release (requires gh CLI)
-release: pack
+release: check
 	@if [ -z "$(VERSION)" ]; then \
 		echo "Error: Could not determine version from metadata.json"; \
 		exit 1; \
@@ -83,7 +88,7 @@ release: pack
 	@echo "  Edit the release notes and publish when ready."
 
 # Just create and push a git tag (no release)
-tag-release:
+tag-release: check
 	@if [ -z "$(VERSION)" ]; then \
 		echo "Error: Could not determine version from metadata.json"; \
 		exit 1; \

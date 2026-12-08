@@ -16,10 +16,11 @@ All run from the repo root:
 |---|---|
 | `make translations` | Compile every `.po` to `.mo` (needed before pack/install) |
 | `make pack` | Build `uptime-kuma-indicator@uptime.dumke.me.shell-extension.zip` (strips `.po`/`.pot` from the zip via a backup-restore dance, only `.mo` ships) |
+| `make check` | `pack` + run [Shexli](https://pypi.org/project/shexli/) (the static analyzer extensions.gnome.org runs on every upload) on the zip via `uv`; fails on any finding not listed in `.shexli-ignore` |
 | `make install` | `pack` + `gnome-extensions install --force` the resulting zip |
 | `make clean` | Remove the packaged zip |
-| `make release` | Tag `v$VERSION` (read from `metadata.json` `version-name`), push tag, create a draft GitHub release with the zip attached (needs `gh` auth) |
-| `make tag-release` | Same tag/push without creating a release |
+| `make release` | Runs `make check`, then tags `v$VERSION` (read from `metadata.json` `version-name`), push tag, create a draft GitHub release with the zip attached (needs `gh` auth) |
+| `make tag-release` | `make check`, then the same tag/push without creating a release |
 
 After installing, GNOME Shell must be reloaded — Xorg: <kbd>Alt</kbd>+<kbd>F2</kbd> → `r`; Wayland: log out/in. Then `gnome-extensions enable uptime-kuma-indicator@uptime.dumke.me`.
 
@@ -68,6 +69,8 @@ Each `normalize*` function converts a different Uptime Kuma response shape into 
 ## Versioning / releases
 
 `metadata.json` `version-name` is the human version (e.g. `1.5.1`) and is what `make release`/`tag-release` read. There is also a numeric `version` that GNOME EGO increments — leave alone unless preparing an EGO submission. Bump `version-name` and update the README "What's New" before tagging.
+
+EGO reviewers reject uploads with open Shexli findings without reviewing them, so `make check` must pass before every upload; `release`/`tag-release` enforce it. Never silence a finding by adding it to `.shexli-ignore` unless it is a proven false positive, and give the reason on the same line. Typical trap: synchronous file IO (`GLib.file_get_contents`, `Gio.File.load_contents`, …) in shell code — use the `*_async` variants.
 
 ## Conventions worth knowing
 
