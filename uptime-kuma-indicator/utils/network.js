@@ -94,7 +94,6 @@ export class MonitorFetcher {
     }
 
     destroy() {
-        // Remove all active timeouts
         for (const timeoutId of this._activeTimeouts) {
             GLib.source_remove(timeoutId);
         }

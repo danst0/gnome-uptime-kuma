@@ -23,6 +23,12 @@ import { _, ngettext } from './utils/i18n.js';
 const [SHELL_MAJOR] = Config.PACKAGE_VERSION.split('.');
 const SHELL_VERSION = Number.parseInt(SHELL_MAJOR);
 
+const REFRESH_KEYS = [
+    'base-url', 'api-mode', 'status-page-json-url', 'status-page-endpoint', 'status-page-slug',
+    'api-endpoint', 'metrics-endpoint', 'api-key', 'demo-mode', 'show-latency',
+    'selected-services', 'enable-notifications', 'notify-on-recovery', 'show-badges',
+];
+
 function boxOrientation(vertical) {
     if (SHELL_VERSION >= 48) {
         return {
@@ -149,7 +155,8 @@ function buildUptimeBadgeSvg(percentage) {
     const totalWidth = labelWidth + valueWidth;
 
     // Rasterized at BADGE_RENDER_SCALE so the PNG stays sharp on HiDPI and when St scales it.
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${totalWidth * BADGE_RENDER_SCALE}" height="${20 * BADGE_RENDER_SCALE}" viewBox="0 0 ${totalWidth} 20" role="img" aria-label="${label}: ${value}">` +
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${totalWidth * BADGE_RENDER_SCALE}" ` +
+        `height="${20 * BADGE_RENDER_SCALE}" viewBox="0 0 ${totalWidth} 20" role="img" aria-label="${label}: ${value}">` +
         `<title>${label}: ${value}</title>` +
         '<linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient>' +
         `<clipPath id="r"><rect width="${totalWidth}" height="20" rx="3" fill="#fff"/></clipPath>` +
@@ -215,18 +222,13 @@ function formatRelative(deltaSeconds) {
 
 const MonitorRow = GObject.registerClass(
 class MonitorRow extends St.BoxLayout {
-    _init(monitor, showLatency, showBadges) {
-        super._init({
+    constructor(monitor, showLatency, showBadges) {
+        super({
             style_class: 'kuma-list-row',
             ...boxOrientation(false),
             x_expand: true,
             y_expand: false,
         });
-
-        if (typeof this.set_spacing === 'function')
-            this.set_spacing(8);
-        else
-            this.spacing = 8;
 
         this._monitorId = monitor.id;
 
@@ -353,8 +355,8 @@ class MonitorRow extends St.BoxLayout {
 
 const ScrollSection = GObject.registerClass(
 class ScrollSection extends PopupMenu.PopupBaseMenuItem {
-    _init(maxHeight) {
-        super._init({ reactive: false, can_focus: false });
+    constructor(maxHeight) {
+        super({ reactive: false, can_focus: false });
 
         this._scrollView = new St.ScrollView({
             style_class: 'kuma-scroll-view',
@@ -435,10 +437,6 @@ class KumaIndicator extends PanelMenu.Button {
             ...boxOrientation(false),
             x_expand: true,
         });
-        if (typeof this._indicatorBox.set_spacing === 'function')
-            this._indicatorBox.set_spacing(6);
-        else
-            this._indicatorBox.spacing = 6;
 
         this._dotActor = new St.Label({
             text: '●',
@@ -510,7 +508,6 @@ class KumaIndicator extends PanelMenu.Button {
             this._settingsRefreshId = 0;
         }
 
-        // Destroy all monitor rows
         for (const row of this._rows.values()) {
             row.destroy();
         }
@@ -533,10 +530,7 @@ class KumaIndicator extends PanelMenu.Button {
             this._settings.disconnect(id);
         this._settingsConnections = [];
 
-        // Release settings reference
-        if (this._settings) {
-            this._settings = null;
-        }
+        this._settings = null;
     }
 
     _queueRefresh() {
@@ -585,7 +579,7 @@ class KumaIndicator extends PanelMenu.Button {
                 else if (key === 'show-text')
                     this._updateTextVisibility();
 
-                if (['base-url', 'api-mode', 'status-page-json-url', 'status-page-endpoint', 'status-page-slug', 'api-endpoint', 'metrics-endpoint', 'api-key', 'demo-mode', 'show-latency', 'selected-services', 'enable-notifications', 'notify-on-recovery', 'show-badges'].includes(key))
+                if (REFRESH_KEYS.includes(key))
                     this._queueRefresh();
             });
             this._settingsConnections.push(id);
@@ -700,15 +694,7 @@ class KumaIndicator extends PanelMenu.Button {
     }
 
     _onPrepareForSleep(connection, senderName, objectPath, interfaceName, signalName, parameters) {
-        let goingToSleep = true;
-
-        try {
-            const unpacked = parameters?.deep_unpack?.();
-            if (Array.isArray(unpacked) && unpacked.length > 0)
-                goingToSleep = Boolean(unpacked[0]);
-        } catch (error) {
-            this._log('debug', `Failed to decode sleep signal: ${error.message}`);
-        }
+        const [goingToSleep] = parameters.deep_unpack();
 
         if (goingToSleep) {
             this._log('debug', 'System preparing for sleep – aborting in-flight refresh');
@@ -778,11 +764,9 @@ class KumaIndicator extends PanelMenu.Button {
             this._updateMonitorList(monitors);
             this._checkForStatusChanges(monitors);
             this._updateSummary(monitors);
-            // Tooltips not supported in GNOME Shell 46+ for panel buttons
-            // this._setTooltipFromSummary();
         } catch (error) {
             this._log('error', `Refresh failed: ${error.message}`);
-            this._setErrorState(error);
+            this._setErrorState();
         } finally {
             this._isRefreshing = false;
             this._refreshItem.actor.reactive = true;
@@ -790,7 +774,7 @@ class KumaIndicator extends PanelMenu.Button {
         }
     }
 
-    _setErrorState(error) {
+    _setErrorState() {
         this._summaryState = {
             up: 0,
             down: 0,
@@ -801,9 +785,6 @@ class KumaIndicator extends PanelMenu.Button {
         };
         this._summaryLabel.text = _('Error');
         this._switchDotClass('unknown');
-        // Tooltips not supported in GNOME Shell 46+ for panel buttons
-        // const tooltip = _('Uptime Kuma – error: %s').format(error.message ?? _('Unknown error'));
-        // this.set_tooltip_text(tooltip);
     }
 
     _updateMonitorList(monitors) {
@@ -945,13 +926,11 @@ class KumaIndicator extends PanelMenu.Button {
             const currentStatus = monitor.status;
             const previousStatus = this._previousMonitorStates.get(id);
 
-            // Skip if this is the first time we see this monitor
             if (previousStatus === undefined) {
                 this._previousMonitorStates.set(id, currentStatus);
                 continue;
             }
 
-            // Check if status changed from up to down
             if (previousStatus === 'up' && (currentStatus === 'down' || currentStatus === 'degraded')) {
                 this._sendNotification(
                     _('Service Offline'),
@@ -959,7 +938,6 @@ class KumaIndicator extends PanelMenu.Button {
                 );
                 this._log('info', `Monitor ${monitor.name} (${id}) went offline: ${previousStatus} → ${currentStatus}`);
             }
-            // Check if status changed from down/degraded to up
             else if ((previousStatus === 'down' || previousStatus === 'degraded') && currentStatus === 'up') {
                 if (this._config.notifyOnRecovery) {
                     this._sendNotification(
@@ -970,7 +948,6 @@ class KumaIndicator extends PanelMenu.Button {
                 }
             }
 
-            // Update the stored state
             this._previousMonitorStates.set(id, currentStatus);
         }
     }
@@ -983,23 +960,6 @@ class KumaIndicator extends PanelMenu.Button {
         }
     }
 
-    // Tooltips not supported in GNOME Shell 46+ for panel buttons
-    // Keeping this method for potential future use but it's currently disabled
-    _setTooltipFromSummary() {
-        // if (!this._lastRefresh) {
-        //     this.set_tooltip_text(_('Uptime Kuma – no data yet'));
-        //     return;
-        // }
-
-        // const timeString = this._lastRefresh.format('%H:%M:%S');
-    // const tooltip = _('Uptime Kuma – %d up / %d down (as of %s)').format(
-    //     this._summaryState.up,
-    //     this._summaryState.down,
-    //     timeString,
-    // );
-        // this.set_tooltip_text(tooltip);
-    }
-
     _switchDotClass(status) {
         const styleName = STATUS_CLASS_MAP[status] ?? 'unknown';
         this._dotActor.remove_style_class_name('ok');
@@ -1010,7 +970,6 @@ class KumaIndicator extends PanelMenu.Button {
     }
 
     async _lookupApiKey() {
-        // Simply read from GSettings
         const token = this._settings.get_string('api-key');
         return (token && token.length > 0) ? token : null;
     }

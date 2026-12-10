@@ -38,12 +38,16 @@
 - **🧪 Demo Mode**: Test the UI with mock data before connecting to your instance
 - **🔍 Keyboard-First Search**: Quickly filter monitors inside the dropdown via inline search with substring matching
 
-## 🆕 What's New in 1.6.2
+## 🆕 What's New in 1.6.3
 
-- 💾 **Non-blocking uptime history.** The 24-hour uptime tracker now reads and writes `uptime-history.json` asynchronously, so GNOME Shell never waits on disk IO. This was required by the extensions.gnome.org review.
+- 🧹 **Code cleanup for the extensions.gnome.org review.** The uptime tracker relies on its `Gio.Cancellable` instead of a destroyed flag, dead and commented-out code and the GTK-only preferences fallback are gone, and panel spacing moved to the stylesheet.
 
 <details>
 <summary>Earlier releases</summary>
+
+### 1.6.2
+
+- 💾 **Non-blocking uptime history.** The 24-hour uptime tracker now reads and writes `uptime-history.json` asynchronously, so GNOME Shell never waits on disk IO. This was required by the extensions.gnome.org review.
 
 ### 1.6.1
 

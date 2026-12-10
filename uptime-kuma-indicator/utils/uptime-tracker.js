@@ -19,16 +19,12 @@ export class UptimeTracker {
         this._loaded = false;
         this._writing = false;
         this._writePending = false;
-        this._destroyed = false;
         this._loadCancellable = new Gio.Cancellable();
         this._load();
     }
 
     destroy() {
-        this._destroyed = true;
         this._loadCancellable.cancel();
-        // Final write runs asynchronously; it never touches tracker state
-        // after destroy beyond the plain JS fields it captured.
         this._flush(true);
     }
 
@@ -104,9 +100,6 @@ export class UptimeTracker {
                     return;
             }
 
-            if (this._destroyed)
-                return;
-
             if (contents)
                 this._mergeLoaded(contents);
 
@@ -165,14 +158,8 @@ export class UptimeTracker {
         for (const [id, list] of this._samples.entries())
             samples[id] = list;
 
-        let bytes;
-        try {
-            const dir = GLib.path_get_dirname(this._filePath);
-            GLib.mkdir_with_parents(dir, 0o755);
-            bytes = new GLib.Bytes(new TextEncoder().encode(JSON.stringify({ samples })));
-        } catch (error) {
-            return;
-        }
+        GLib.mkdir_with_parents(GLib.path_get_dirname(this._filePath), 0o755);
+        const bytes = new GLib.Bytes(new TextEncoder().encode(JSON.stringify({ samples })));
 
         this._writing = true;
         const file = Gio.File.new_for_path(this._filePath);

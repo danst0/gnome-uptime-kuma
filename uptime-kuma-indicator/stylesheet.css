@@ -1,5 +1,6 @@
 .kuma-indicator-box {
     align-items: center;
+    spacing: 6px;
 }
 
 .kuma-indicator-dot {
@@ -53,6 +54,7 @@
 }
 
 .kuma-list-row {
+    spacing: 8px;
     padding: 6px 10px;
     border-radius: 6px;
 }
