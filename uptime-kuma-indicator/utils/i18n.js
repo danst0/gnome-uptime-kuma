@@ -1,5 +1,5 @@
-let gettextFn = text => text;
-let ngettextFn = (singular, plural, count) => (count === 1 ? singular : plural);
+import Gettext from 'gettext';
 
-export const _ = gettextFn;
-export const ngettext = ngettextFn;
+// Shared by the shell and the preferences process, so neither process' own
+// extension module can be imported here. Both bind this domain on load.
+export const { gettext: _, ngettext } = Gettext.domain('uptime-kuma-indicator');

@@ -4,7 +4,7 @@
 }
 
 .kuma-indicator-dot {
-    font-size: 14px;
+    icon-size: 12px;
     margin-right: 4px;
 }
 
@@ -12,12 +12,8 @@
     font-weight: 600;
 }
 
-.kuma-indicator-group {
-    margin-right: 12px;
-}
-
 .kuma-appearance-compact .kuma-indicator-dot {
-    font-size: 12px;
+    icon-size: 10px;
     margin-right: 2px;
 }
 
@@ -46,6 +42,7 @@
 }
 
 .kuma-status-dot {
+    icon-size: 12px;
     margin-right: 8px;
 }
 
@@ -96,6 +93,7 @@
 
 .kuma-scroll-view {
     min-width: 320px;
+    max-height: 320px;
 }
 
 .kuma-refresh-item {

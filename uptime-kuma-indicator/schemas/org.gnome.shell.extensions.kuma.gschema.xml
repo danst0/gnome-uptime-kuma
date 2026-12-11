@@ -46,7 +46,6 @@
       <summary>Show latency</summary>
       <description>Whether latency values should be shown next to each monitor.</description>
     </key>
-    <!-- max-items removed - service selection is capped in prefs.js (MAX_SELECTED_SERVICES) -->
     <key name="appearance" type="s">
       <default>'normal'</default>
       <summary>Indicator appearance</summary>
@@ -65,7 +64,7 @@
     <key name="api-key" type="s">
       <default>''</default>
       <summary>API key for private API access</summary>
-      <description>API key stored in GSettings (fallback if Secret Service is unavailable). Note: This is less secure than using the Secret Service.</description>
+      <description>API key, stored unencrypted in GSettings.</description>
     </key>
     <key name="selected-services" type="as">
       <default>[]</default>
@@ -81,11 +80,6 @@
       <default>true</default>
       <summary>Show uptime badges</summary>
       <description>Display the 24-hour uptime badge next to each monitor entry.</description>
-    </key>
-    <key name="show-calculated-uptime" type="b">
-      <default>false</default>
-      <summary>Show calculated uptime percentage</summary>
-      <description>Calculate and display uptime percentage from historical data collected over the last 24 hours.</description>
     </key>
     <key name="enable-notifications" type="b">
       <default>true</default>

@@ -29,17 +29,11 @@ export class UptimeTracker {
     }
 
     record(monitors) {
-        if (!Array.isArray(monitors) || monitors.length === 0)
-            return;
-
         const now = nowSeconds();
         const cutoff = now - WINDOW_SECONDS;
 
         for (const monitor of monitors) {
-            if (!monitor || monitor.id === undefined || monitor.id === null)
-                continue;
-
-            const id = String(monitor.id);
+            const { id } = monitor;
             let samples = this._samples.get(id);
             if (!samples) {
                 samples = [];
@@ -66,7 +60,7 @@ export class UptimeTracker {
     }
 
     uptimePercent(id) {
-        const samples = this._samples.get(String(id));
+        const samples = this._samples.get(id);
         if (!samples || samples.length < MIN_SAMPLES)
             return null;
 
@@ -79,17 +73,7 @@ export class UptimeTracker {
         return (up / samples.length) * 100;
     }
 
-    sampleCount(id) {
-        const samples = this._samples.get(String(id));
-        return samples ? samples.length : 0;
-    }
-
     _load() {
-        if (!this._filePath) {
-            this._loaded = true;
-            return;
-        }
-
         const file = Gio.File.new_for_path(this._filePath);
         file.load_contents_async(this._loadCancellable, (source, result) => {
             let contents = null;
@@ -136,7 +120,7 @@ export class UptimeTracker {
     }
 
     _flush(force) {
-        if (!this._dirty || !this._filePath || !this._loaded)
+        if (!this._dirty || !this._loaded)
             return;
 
         const now = nowSeconds();
@@ -154,10 +138,7 @@ export class UptimeTracker {
     }
 
     _write() {
-        const samples = {};
-        for (const [id, list] of this._samples.entries())
-            samples[id] = list;
-
+        const samples = Object.fromEntries(this._samples);
         GLib.mkdir_with_parents(GLib.path_get_dirname(this._filePath), 0o755);
         const bytes = new GLib.Bytes(new TextEncoder().encode(JSON.stringify({ samples })));
 

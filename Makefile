@@ -1,8 +1,8 @@
 UUID := uptime-kuma-indicator@uptime.dumke.me
 EXT_DIR := uptime-kuma-indicator
 PACKAGE := $(UUID).shell-extension.zip
-EXTRA_FILES := prefs.js stylesheet.css LICENSE README.md
-EXTRA_DIRS := utils locale
+EXTRA_FILES := LICENSE
+EXTRA_DIRS := ui utils icons locale
 LOCALE_DIR := locale
 LOCALE_BACKUP := /tmp/uptime-kuma-locale-backup
 SCHEMA_DIR := schemas

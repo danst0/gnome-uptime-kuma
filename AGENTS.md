@@ -34,37 +34,22 @@ After installing, GNOME Shell must be reloaded — Xorg: <kbd>Alt</kbd>+<kbd>F2<
 
 ## Architecture
 
-Three source files do the real work; everything else is plumbing.
+- `extension.js` — entry point only: creates `KumaIndicator` in `enable()`, destroys it in `disable()`.
+- `ui/indicator.js` — `KumaIndicator` (`PanelMenu.Button`): panel button, menu, GSettings, poll loop, suspend/resume via logind `PrepareForSleep`, notifications. Each refresh owns a `Gio.Cancellable` (`_refreshCancellable`); after every `await`, check that local `cancellable.is_cancelled()` before touching `this` or widgets.
+- `ui/monitorList.js` — `MonitorList` menu item and its rows; `setStatusClass()` maps a status to the CSS classes `ok`/`warn`/`fail`/`unknown`.
+- `ui/badges.js` — `BadgeRenderer`: rasterizes uptime badges (SVG → PNG via Rsvg) into `$XDG_CACHE_HOME/uptime-kuma-indicator/badges/`.
+- `icons/kuma-status-symbolic.svg` — the status dot, colored by the stylesheet.
+- `utils/network.js` — `MonitorFetcher`: one `Soup.Session`, 3 attempts with backoff, dispatches on `api-mode` (`status-page`, `api-key`, `metrics`). Cancel the cancellable *before* calling `destroy()`. Used by shell and prefs.
+- `utils/parsers.js` — converts each response format to `{ id, name, status, latencyMs, lastCheck }`; `aggregateMonitors()` computes the panel state (worst status first). `normalizeStatus` accepts numeric codes (0=down, 1=up, 2=degraded, 3=maintenance) and string aliases — extend both.
+- `utils/uptime-tracker.js` — 24h uptime history in `uptime-history.json`.
+- `prefs.js` — Adwaita preferences. Always sets `api-mode` to `metrics`; loads the service list through `MonitorFetcher`.
 
-### `uptime-kuma-indicator/extension.js` — panel indicator + lifecycle
-
-- `Extension` subclass owns a `MonitorFetcher` and a `GLib.timeout_add_seconds` poll loop driven by the `refresh-seconds` GSetting (min 10s, see schema).
-- The `PanelMenu.Button` shows a colored health dot + Up/Down/Total summary; popup is a scrollable `PopupMenu` of monitors with status/latency/relative-time. Status → CSS class via `STATUS_CLASS_MAP` (`ok`/`warn`/`fail`/`unknown`), styled in `stylesheet.css`.
-- Suspend/resume handling: subscribes to `org.freedesktop.login1` `PrepareForSleep` over D-Bus and rebuilds the Soup session on resume — important when touching network teardown.
-- Optional badge rendering uses `Rsvg` + `Cairo` to rasterize Uptime Kuma SVG status badges to PNG, cached under `$XDG_CACHE_HOME/uptime-kuma-indicator/badges/` with a 10-min TTL.
-- Polling is stopped in `disable()`; never start GLib timeouts that aren't tracked for cleanup.
-
-### `uptime-kuma-indicator/utils/network.js` — `MonitorFetcher`
-
-- Single `Soup.Session` (Soup 3) with 8s timeout, 3 retries, 1.6× exponential backoff. Tracks active retry timeouts in a `Set` so `destroy()` can cancel them.
-- Dispatches to one of three fetchers based on the `api-mode` GSetting:
-  - `status-page` — public `status/{slug}/status.json`, parsed by `normalizeStatusPage` + heartbeat history fetch via `normalizeHeartbeatHistory`.
-  - `api-key` — private REST API (default `api/monitor`) with bearer token from Secret Service, parsed by `normalizeApi`.
-  - `metrics` — Prometheus scrape at `metrics` (path is hard-locked to default to avoid misconfiguration), parsed by `normalizeMetrics`. Also used opportunistically to extract uptime % from SVG badges (`BADGE_PERCENTAGE_PATTERN`).
-- Tokens/API keys are loaded from GNOME Keyring (Secret Service), never from GSettings — keep it that way.
-
-### `uptime-kuma-indicator/utils/parsers.js` — normalizers
-
-Each `normalize*` function converts a different Uptime Kuma response shape into the same monitor record (`{ id, name, status, latency, lastCheck, ... }`) so the UI layer is source-agnostic. `STATUS_PRIORITY` defines worst-first ordering used to compute the aggregate panel state in `aggregateMonitors`. `normalizeStatus` accepts both the numeric Uptime Kuma codes (0=down, 1=up, 2=degraded, 3=maintenance) and string aliases — extend both branches when adding a status.
-
-### `uptime-kuma-indicator/prefs.js` — Adwaita preferences
-
-`ExtensionPreferences` subclass with an Adw fallback to plain Gtk. Builds Connection / Service Selection / Behaviour / About groups. Service Selection auto-fetches the monitor list from the configured endpoint to populate dropdowns — touches `MonitorFetcher`/`normalizeMetrics` from prefs context, so changes to those parsers must keep working without a running shell session.
+The API token is stored unencrypted in GSettings (`api-key`), not in the Secret Service.
 
 ### Schema and i18n
 
 - `schemas/org.gnome.shell.extensions.kuma.gschema.xml` is the source of truth for every GSetting. Keys are kebab-case; access them via `settings.get_string('api-mode')` etc. Add a key → recompile schemas → reference it from `extension.js` and `prefs.js`.
-- `locale/<lang>/LC_MESSAGES/uptime-kuma-indicator.po` plus `locale/uptime-kuma-indicator.pot`. Currently shipped: en, de, sv, ja. Note that `utils/i18n.js` is a stub (`_` is identity, `ngettext` picks by count) — actual gettext binding happens at extension load via the standard GNOME Shell extension i18n machinery, not in this file.
+- `locale/<lang>/LC_MESSAGES/uptime-kuma-indicator.po` plus `locale/uptime-kuma-indicator.pot`. Currently shipped: en, de, sv, ja. `utils/i18n.js` looks strings up in the extension's gettext domain; it must not import the shell's or the prefs' extension module, because both processes use it.
 
 ## Versioning / releases
 
@@ -98,13 +83,13 @@ Every change must comply with the official [extensions.gnome.org review guidelin
 - No synchronous file IO or subprocesses in shell code (`GLib.file_get_contents`, `Gio.File.load_contents`, `replace_contents`, `GLib.spawn_sync`, `Gio.Subprocess.wait`, …) — use the `*_async` variants. Shexli flags this as EGO-X-004.
 - No external scripts or binaries, no privileged subprocesses, nothing installed via pip/npm.
 - **No excessive logging.** Normal operation (each poll, each fetch, each render) must not write to the journal at the default `log-level`; only real errors and important state changes. Debug output goes through the extension's logger at level `debug`.
-- No telemetry, no data sent anywhere except the Uptime Kuma instance the user configured. Tokens stay in the Secret Service.
+- No telemetry, no data sent anywhere except the Uptime Kuma instance the user configured.
 - The extension does not touch the clipboard; if that ever changes, it must be declared in the description and never be bound to a default shortcut.
 - Do not interact with or reload other extensions.
 
 ### Code quality (AI-generated code policy)
 
-EGO rejects submissions that look AI-generated. Reviewers specifically look for:
+EGO rejects AI-generated submissions; AI as a development aid is allowed, but the maintainer must understand and be able to explain the code. Cleaning up style does not replace that. Reviewers specifically look for:
 
 - unnecessary code: dead branches, defensive checks for things that cannot happen, wrappers that only forward, `try/catch` around code that cannot throw, duplicated helpers;
 - imaginary API usage: every GJS/GI call must exist in the targeted GNOME Shell versions — verify against the API docs (gjs-docs.gnome.org) or the gnome-shell source, never guess a method name;
@@ -145,6 +130,7 @@ Rejected uploads and why — check new changes against every entry:
 
 - **1.6.1** — Shexli EGO-X-004: synchronous file IO in `utils/uptime-tracker.js`. → `make check` introduced.
 - **1.6.2** — `this._destroyed` flag in `utils/uptime-tracker.js` (best-practices violation), plus a general warning about AI-generated code. Shexli does **not** catch this; only the manual review above does.
+- **1.6.3** — approved, but "please use icons instead of emoji/ASCII" (the `●` status dots). → `St.Icon` in 1.6.4. The full audit for 1.6.4 also found problems neither Shexli nor the reviewer had flagged: a non-GPL `LICENSE` in the zip, translations that were never loaded, and refreshes continuing after `disable()`.
 
 Reviews are public at `https://extensions.gnome.org/review/<version-pk>`; the page of any version lists all others. Read the latest one before starting work on a fix release.
 
@@ -153,8 +139,9 @@ Reviews are public at `https://extensions.gnome.org/review/<version-pk>`; the pa
 1. `make check` passes (Shexli).
 2. Walk through the lifecycle rules above for every file touched: each new `connect`, `timeout_add`, `idle_add`, async call and object has a matching teardown.
 3. Grep the diff and the touched files for: sync IO, deprecated imports, wrong-process imports, new `console.log`/logger calls at non-debug level, lifecycle flags (`_destroyed`, `_enabled`, …), `try/catch` around non-throwing calls, `?.()`/`typeof … === 'function'` on known methods, and comments that narrate changes.
-4. `make install`, reload the shell, enable → use → disable → enable again; check `journalctl -f -o cat /usr/bin/gnome-shell` for errors and log spam. Open the prefs dialog once.
-5. `unzip -l` the zip and confirm it contains only what is needed.
+4. Disable the extension *while a request is running* (slow or failing server) and check for `already disposed` errors. `gnome-shell-test-tool --headless --extension <zip> <script.js>` runs this without logging out; set `HOME` and all `XDG_*` dirs to a temp dir.
+5. `make install`, reload the shell, enable → use → disable → enable again; check `journalctl -f -o cat /usr/bin/gnome-shell` for errors and log spam. Open the prefs dialog once.
+6. `unzip -l` the zip and confirm it contains only what is needed.
 
 ## Conventions worth knowing
 

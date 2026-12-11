@@ -3,7 +3,7 @@
 <div align="center">
 
 ![GNOME Shell Extension](https://img.shields.io/badge/GNOME%20Shell-46%20%7C%2047%20%7C%2048%20%7C%2049%20%7C%2050%20%7C%2051-blue?style=flat-square&logo=gnome)
-![License](https://img.shields.io/badge/license-CC--BY--NC--SA%204.0-green?style=flat-square)
+![License](https://img.shields.io/badge/license-GPL--3.0--or--later-green?style=flat-square)
 ![Version](https://img.shields.io/badge/version-1.6.0-orange?style=flat-square)
 
 **Monitor your [Uptime Kuma](https://github.com/louislam/uptime-kuma) services directly from your GNOME desktop.**
@@ -26,7 +26,7 @@
 - **🔐 Flexible Authentication**: Support for:
   - Public status page JSON (no authentication)
   - Private REST API (token-based)
-  - Prometheus metrics endpoint (API key via Secret Service)
+  - Prometheus metrics endpoint (API key)
 - **⚙️ Highly Configurable**:
   - Customizable refresh intervals
   - Adjustable monitor display limits
@@ -38,12 +38,20 @@
 - **🧪 Demo Mode**: Test the UI with mock data before connecting to your instance
 - **🔍 Keyboard-First Search**: Quickly filter monitors inside the dropdown via inline search with substring matching
 
-## 🆕 What's New in 1.6.3
+## 🆕 What's New in 1.6.4
 
-- 🧹 **Code cleanup for the extensions.gnome.org review.** The uptime tracker relies on its `Gio.Cancellable` instead of a destroyed flag, dead and commented-out code and the GTK-only preferences fallback are gone, and panel spacing moved to the stylesheet.
+- 🔵 **Real status icons.** The status dots are now symbolic icons instead of text characters.
+- 🌍 **Translations work.** German, Japanese and Swedish translations were shipped but never loaded.
+- 🐛 **Clean shutdown.** Disabling the extension during a refresh no longer leaves requests and timers behind that access destroyed widgets.
+- 💾 **Service selection is kept.** Adding or removing a service in the preferences before the list has loaded no longer clears the saved selection.
+- ⚖️ **License fixed.** The extension package now ships the GPL-3.0-or-later license instead of CC BY-NC-SA.
 
 <details>
 <summary>Earlier releases</summary>
+
+### 1.6.3
+
+- 🧹 **Code cleanup for the extensions.gnome.org review.** The uptime tracker relies on its `Gio.Cancellable` instead of a destroyed flag, dead code and the GTK-only preferences fallback are gone, and panel spacing moved to the stylesheet.
 
 ### 1.6.2
 
@@ -155,7 +163,7 @@ Access the preferences dialog by clicking the extension icon and selecting the s
 | **API Mode** | Choose your authentication method:<br/>• Status page JSON (public)<br/>• Private API (token)<br/>• Prometheus metrics (API key) |
 | **Status Page Slug** | Slug for public status pages (e.g., `status-main`) |
 | **API Endpoint** | Relative path for REST API (default: `api/monitor`) |
-| **API Token/Key** | Securely stored in Secret Service (never in plain text) |
+| **API Token/Key** | Stored unencrypted in GSettings (dconf) |
 
 > **Note:** When using metrics mode the endpoint path is always the default `metrics` route to avoid accidental misconfiguration.
 
@@ -272,11 +280,11 @@ uptime-kuma-indicator/
 - Network requests timeout after 8 seconds with exponential backoff (3 retries)
 - Failed endpoints turn the indicator grey and show error details in tooltip
 - Relative timestamps refresh with each poll cycle
-- Tokens are stored in GNOME Keyring via Secret Service (never in GSettings)
+- The API token is stored unencrypted in GSettings (dconf), readable by any process running as your user
 
 ## 📄 License
 
-This project is licensed under the Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International License. See the [LICENSE](uptime-kuma-indicator/LICENSE) file for details.
+This project is licensed under the GNU General Public License v3.0 or later. See the [LICENSE](LICENSE) file for details.
 
 ## 🙏 Acknowledgments
 

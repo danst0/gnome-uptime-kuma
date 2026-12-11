@@ -1,25 +1,12 @@
 import Gtk from 'gi://Gtk';
 import Adw from 'gi://Adw';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import Soup from 'gi://Soup';
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 import { _ } from './utils/i18n.js';
-import { normalizeMetrics } from './utils/parsers.js';
+import { MonitorFetcher } from './utils/network.js';
 
 const MAX_SELECTED_SERVICES = 50;
-const URL_SCHEME_PATTERN = /^[a-z][a-z0-9+.-]*:\/\//i;
-
-// Soup.Message.new() returns null for anything that is not an absolute URL.
-// Without this guard a base URL like "localhost:3001" fails with an opaque
-// "message is null" TypeError instead of telling the user what is wrong.
-function createMessage(method, url) {
-    const message = Soup.Message.new(method, url);
-
-    if (!message)
-        throw new Error(_('Not a valid URL: %s').format(url));
-
-    return message;
-}
 
 export default class UptimeKumaPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
@@ -40,7 +27,20 @@ class PreferencesBuilder {
         this._lastBaseUrl = '';
         this._lastApiKey = '';
         this._isFetching = false;
+        this._cancellable = new Gio.Cancellable();
+        this._fetcher = new MonitorFetcher();
         this._build();
+        this._window.connect('close-request', () => this._cleanup());
+    }
+
+    _cleanup() {
+        if (this._autoFetchTimeoutId) {
+            GLib.Source.remove(this._autoFetchTimeoutId);
+            this._autoFetchTimeoutId = 0;
+        }
+        this._cancellable.cancel();
+        this._fetcher.destroy();
+        return false;
     }
 
     _build() {
@@ -52,6 +52,7 @@ class PreferencesBuilder {
         this._buildAboutGroup(page);
 
         this._window.add(page);
+        this._initialAutoFetch();
     }
 
     _buildConnectionGroup(page) {
@@ -90,8 +91,6 @@ class PreferencesBuilder {
             title: _('Service Selection'),
             description: _('Select up to %d specific services to monitor. Leave empty to monitor all services.').format(MAX_SELECTED_SERVICES)
         });
-
-        this._initialAutoFetch();
 
         const addRow = new Adw.ActionRow({
             title: _('Add Service'),
@@ -203,7 +202,8 @@ class PreferencesBuilder {
         let index = 0;
         let child = this._serviceGroup.get_first_child();
         while (child) {
-            if (child === row) return index;
+            if (child === row)
+                return index;
             index++;
             child = child.get_next_sibling();
         }
@@ -224,7 +224,8 @@ class PreferencesBuilder {
 
     _removeServiceRow(row) {
         const index = this._serviceRows.indexOf(row);
-        if (index === -1) return;
+        if (index === -1)
+            return;
 
         this._serviceRows.splice(index, 1);
         this._serviceDropdowns.splice(index, 1);
@@ -239,207 +240,30 @@ class PreferencesBuilder {
     }
 
     _updateAddButtonVisibility() {
-        if (!this._addServiceRowWidget) return;
         const currentCount = this._serviceDropdowns.length;
         this._addServiceRowWidget.set_visible(currentCount < MAX_SELECTED_SERVICES);
     }
 
     async _fetchServices() {
-        if (this._isFetching) {
+        if (this._isFetching)
             return;
-        }
         this._isFetching = true;
 
         try {
-            const baseUrl = this._settings.get_string('base-url');
-            const apiMode = this._settings.get_string('api-mode');
+            const monitors = await this._fetcher.fetch({
+                baseUrl: this._settings.get_string('base-url').trim(),
+                apiMode: 'metrics',
+                apiKey: this._settings.get_string('api-key'),
+            }, this._cancellable);
 
-            if (!baseUrl.trim()) {
-                this._showError(_('Please configure Base URL first.'));
-                return;
-            }
-
-            if (!URL_SCHEME_PATTERN.test(baseUrl.trim())) {
-                this._showError(_('Base URL needs a scheme such as https:// (got: %s)').format(baseUrl.trim()));
-                return;
-            }
-
-            let services = [];
-
-            if (apiMode === 'api-key') {
-                const apiKey = this._settings.get_string('api-key');
-                if (!apiKey) {
-                    this._showError(_('Please configure API token first.'));
-                    return;
-                }
-
-                const apiEndpoint = this._settings.get_string('api-endpoint') || 'api/monitor';
-                services = await this._fetchFromPrivateApi(baseUrl, apiEndpoint, apiKey);
-            } else if (apiMode === 'metrics') {
-                const apiKey = this._settings.get_string('api-key');
-                if (!apiKey) {
-                    this._showError(_('Please configure API token first.'));
-                    return;
-                }
-
-                const metricsEndpoint = this._settings.get_string('metrics-endpoint') || 'metrics';
-                services = await this._fetchFromMetrics(baseUrl, metricsEndpoint, apiKey);
-            } else {
-                const statusPageSlug = this._settings.get_string('status-page-slug') || 'default';
-                const statusPageEndpoint = this._settings.get_string('status-page-endpoint') || 'status/{{slug}}/status.json';
-                const statusPageJsonUrl = this._settings.get_string('status-page-json-url');
-                services = await this._fetchFromStatusPage(baseUrl, statusPageSlug, statusPageEndpoint, statusPageJsonUrl);
-            }
-
-            this._availableServices = services;
+            this._availableServices = monitors.map(({ id, name }) => ({ id, name }));
             this._updateServiceDropdowns();
-
         } catch (error) {
-            this._showError(`${_('Failed to fetch services')}: ${error.message}`);
-            console.error('Service fetch error:', error);
+            if (!this._cancellable.is_cancelled())
+                this._showError(`${_('Failed to fetch services')}: ${error.message}`);
         } finally {
             this._isFetching = false;
         }
-    }
-
-    async _fetchFromStatusPage(baseUrl, slug, endpointTemplate, jsonUrl) {
-        let endpoint = jsonUrl || '';
-        if (!endpoint) {
-            const template = endpointTemplate || 'status/{{slug}}/status.json';
-            const encodedSlug = encodeURIComponent(slug);
-            endpoint = template.includes('{{slug}}') ? template.replace('{{slug}}', encodedSlug) : `${template}/${encodedSlug}`;
-        }
-
-        const url = this._joinUrl(baseUrl, endpoint);
-        const json = await this._getJson(url);
-
-        const publicGroupList = json?.publicGroupList || [];
-        const services = [];
-
-        for (const group of publicGroupList) {
-            const monitorList = group?.monitorList || [];
-            for (const monitor of monitorList) {
-                if (monitor.id && monitor.name) {
-                    services.push({
-                        id: String(monitor.id),
-                        name: monitor.name
-                    });
-                }
-            }
-        }
-
-        return services;
-    }
-
-    async _fetchFromPrivateApi(baseUrl, apiEndpoint, apiKey) {
-        const url = this._joinUrl(baseUrl, apiEndpoint);
-        const json = await this._getJson(url, {
-            'Accept': 'application/json',
-            'Authorization': apiKey
-        });
-
-        const monitorList = json?.monitorList || [];
-        const services = [];
-
-        for (const monitor of monitorList) {
-            if (monitor.id && monitor.name) {
-                services.push({
-                    id: String(monitor.id),
-                    name: monitor.name
-                });
-            }
-        }
-
-        return services;
-    }
-
-    async _fetchFromMetrics(baseUrl, metricsEndpoint, apiKey) {
-        const url = this._joinUrl(baseUrl, metricsEndpoint);
-        const authHeader = this._encodeBasicAuth('', apiKey);
-        const text = await this._getText(url, {
-            'Accept': 'text/plain',
-            'Authorization': authHeader,
-        });
-
-        const monitors = normalizeMetrics(text) ?? [];
-        const unique = new Map();
-
-        for (const monitor of monitors) {
-            if (!monitor || !monitor.id || !monitor.name)
-                continue;
-            unique.set(String(monitor.id), monitor.name);
-        }
-
-        return Array.from(unique.entries()).map(([id, name]) => ({ id, name }));
-    }
-
-    async _getJson(url, headers = {}) {
-        return new Promise((resolve, reject) => {
-            const session = new Soup.Session({ timeout: 10 });
-            const message = createMessage('GET', url);
-
-            message.request_headers.replace('Accept', 'application/json');
-            for (const [key, value] of Object.entries(headers)) {
-                message.request_headers.replace(key, value);
-            }
-
-            session.send_and_read_async(message, GLib.PRIORITY_DEFAULT, null, (sess, result) => {
-                try {
-                    const bytes = session.send_and_read_finish(result);
-                    const status = message.get_status();
-
-                    if (status < 200 || status >= 300) {
-                        reject(new Error(`HTTP ${status}`));
-                        return;
-                    }
-
-                    const data = bytes.get_data();
-                    const text = new TextDecoder().decode(data);
-                    resolve(JSON.parse(text));
-                } catch (error) {
-                    reject(error);
-                }
-            });
-        });
-    }
-
-    async _getText(url, headers = {}) {
-        return new Promise((resolve, reject) => {
-            const session = new Soup.Session({ timeout: 10 });
-            const message = createMessage('GET', url);
-
-            if (!headers.Accept)
-                message.request_headers.replace('Accept', 'text/plain');
-            for (const [key, value] of Object.entries(headers))
-                message.request_headers.replace(key, value);
-
-            session.send_and_read_async(message, GLib.PRIORITY_DEFAULT, null, (sess, result) => {
-                try {
-                    const bytes = session.send_and_read_finish(result);
-                    const status = message.get_status();
-
-                    if (status < 200 || status >= 300) {
-                        reject(new Error(`HTTP ${status}`));
-                        return;
-                    }
-
-                    const data = bytes.get_data();
-                    const text = new TextDecoder().decode(data);
-                    resolve(text);
-                } catch (error) {
-                    reject(error);
-                }
-            });
-        });
-    }
-
-    _joinUrl(base, path) {
-        if (!base) return path;
-        if (!path) return base;
-        if (path.startsWith('http://') || path.startsWith('https://')) return path;
-        const cleanedBase = base.endsWith('/') ? base.slice(0, -1) : base;
-        const cleanedPath = path.startsWith('/') ? path.slice(1) : path;
-        return `${cleanedBase}/${cleanedPath}`;
     }
 
     _updateServiceDropdowns() {
@@ -463,7 +287,7 @@ class PreferencesBuilder {
                 if (selectedServiceId) {
                     const index = this._availableServices.findIndex(s => s.id === selectedServiceId || s.name === selectedServiceId);
                     if (index !== -1) {
-                        dropdown.selected = index + 1; // +1 because of "None" option
+                        dropdown.selected = index + 1;
                     } else {
                         dropdown.selected = 0;
                     }
@@ -481,17 +305,18 @@ class PreferencesBuilder {
             return;
         }
 
+        const servicesLoaded = this._availableServices.length > 0;
         const selectedServices = [];
 
         for (const dropdown of this._serviceDropdowns) {
-            const selected = dropdown.selected;
-            if (selected > 0 && selected <= this._availableServices.length) {
-                const service = this._availableServices[selected - 1];
-                selectedServices.push(service.id);
-                dropdown._targetServiceId = service.id;
-            } else {
+            // Until the list is loaded, a selected row is only a placeholder for the saved service.
+            if (dropdown.selected === 0)
                 dropdown._targetServiceId = null;
-            }
+            else if (servicesLoaded)
+                dropdown._targetServiceId = this._availableServices[dropdown.selected - 1].id;
+
+            if (dropdown._targetServiceId)
+                selectedServices.push(dropdown._targetServiceId);
         }
 
         this._settings.set_strv('selected-services', selectedServices);
@@ -504,16 +329,13 @@ class PreferencesBuilder {
         if (baseUrl && apiKey) {
             this._lastBaseUrl = baseUrl;
             this._lastApiKey = apiKey;
-            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 100, () => {
-                this._fetchServices();
-                return GLib.SOURCE_REMOVE;
-            });
+            this._fetchServices();
         }
     }
 
     _scheduleAutoFetch() {
         if (this._autoFetchTimeoutId) {
-            GLib.source_remove(this._autoFetchTimeoutId);
+            GLib.Source.remove(this._autoFetchTimeoutId);
             this._autoFetchTimeoutId = 0;
         }
 
@@ -533,16 +355,7 @@ class PreferencesBuilder {
     }
 
     _showError(message) {
-        console.error(message);
         this._window.add_toast(new Adw.Toast({ title: message, timeout: 3 }));
-    }
-
-    _encodeBasicAuth(username, password) {
-        const user = username ?? '';
-        const pass = password ?? '';
-        const credentials = `${user}:${pass}`;
-        const encoded = GLib.base64_encode(new TextEncoder().encode(credentials));
-        return `Basic ${encoded}`;
     }
 
     _buildBehaviourGroup(page) {
@@ -638,10 +451,9 @@ class PreferencesBuilder {
     _buildAboutGroup(page) {
         const group = new Adw.PreferencesGroup({ title: _('About') });
 
-        const version = this._metadata['version-name'] || this._metadata.version || '1.5.1';
         const versionRow = new Adw.ActionRow({
             title: _('Version'),
-            subtitle: version
+            subtitle: this._metadata['version-name']
         });
         versionRow.set_sensitive(false);
         group.add(versionRow);
@@ -655,7 +467,7 @@ class PreferencesBuilder {
 
         const githubRow = new Adw.ActionRow({
             title: _('GitHub'),
-            subtitle: this._metadata.url || 'https://github.com/danst0/gnome-uptime-kuma',
+            subtitle: this._metadata.url,
             activatable: true
         });
         const linkButton = new Gtk.Button({
@@ -664,8 +476,7 @@ class PreferencesBuilder {
             tooltip_text: _('Open on GitHub')
         });
         linkButton.connect('clicked', () => {
-            const url = this._metadata.url || 'https://github.com/danst0/gnome-uptime-kuma';
-            Gtk.show_uri(this._window, url, null);
+            Gtk.show_uri(this._window, this._metadata.url, 0);
         });
         githubRow.add_suffix(linkButton);
         githubRow.activatable_widget = linkButton;
@@ -680,5 +491,4 @@ class PreferencesBuilder {
 
         page.add(group);
     }
-
 }
